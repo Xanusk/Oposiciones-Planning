@@ -1008,7 +1008,8 @@
                     .filter(ev => ev.status !== 'cancelled' && /\bopos/i.test(ev.summary || '') && !/esther/i.test(ev.summary || ''))  // study events only (titles with 'Opos' / 'Oposiciones')
                     .filter(ev => !weeklySchedule.some(s => s.gcalId === ev.id))
                     .filter(ev => {
-                        if (!/revision|repaso/i.test(ev.summary || '')) return true;
+                        // App repetitions are titled "Round 1–7" (older events: "revision"/"repaso")
+                        if (!/revision|repaso|\bround\s*[1-7]\b/i.test(ev.summary || '')) return true;
                         // Revision events belong to the app's spaced repetition: copy their times, don't duplicate them
                         if (ev.start && ev.start.dateTime) {
                             const s = new Date(ev.start.dateTime), e = new Date(ev.end.dateTime), d = localDateStr(s);
