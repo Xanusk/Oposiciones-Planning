@@ -515,6 +515,10 @@
                         <input type="checkbox" id="showDoneWeekly" onchange="renderTracker()" class="w-4 h-4 text-indigo-600 rounded cursor-pointer">
                         Show completed (<span id="doneWeeklyCount">0</span>)
                     </label>
+                    <div role="group" aria-label="View" class="inline-flex mr-3 rounded-xl border border-slate-300 overflow-hidden">
+                        <button type="button" id="weekly-view-grid-btn" onclick="setWeeklyViewMode('grid')" class="px-3 py-2 text-xs font-semibold">Grid view</button>
+                        <button type="button" id="weekly-view-list-btn" onclick="setWeeklyViewMode('list')" class="px-3 py-2 text-xs font-semibold">List view</button>
+                    </div>
                     <button onclick="addWeeklySlot()" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-xs transition">
                         + Add Schedule Row
                     </button>
@@ -2188,6 +2192,137 @@
             return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
         }
 
+        // ===== WEEKLY GRID VIEW (display only: it reads the same rows as the list view and saves nothing to Firebase) =====
+        let weeklyViewMode = localStorage.getItem('opos_weekly_view_mode') || 'grid';
+        // Days off: edit this list to add or remove free days (YYYY-MM-DD).
+        const WEEKLY_DAYS_OFF = {
+            '2026-12-05': 'Day off · Wedding',
+            '2026-12-12': 'Day off · Lunch',
+            '2026-12-24': 'Day off',
+            '2026-12-25': 'Day off',
+            '2026-12-31': 'Day off',
+            '2027-01-01': 'Day off',
+            '2027-01-05': 'Day off',
+            '2027-01-06': 'Day off'
+        };
+        function setWeeklyViewMode(mode) {
+            weeklyViewMode = mode === 'list' ? 'list' : 'grid';
+            localStorage.setItem('opos_weekly_view_mode', weeklyViewMode);
+            renderTracker();
+        }
+        function updateWeeklyViewButtons() {
+            const g = document.getElementById('weekly-view-grid-btn');
+            const l = document.getElementById('weekly-view-list-btn');
+            if (!g || !l) return;
+            const on = 'px-3 py-2 text-xs font-semibold bg-indigo-600 text-white';
+            const off = 'px-3 py-2 text-xs font-semibold bg-white text-slate-700 hover:bg-slate-50';
+            g.className = weeklyViewMode === 'grid' ? on : off;
+            l.className = weeklyViewMode === 'list' ? on : off;
+        }
+        function gridItemInfo(s) {
+            const desc = String(s.description || '');
+            const styles = {
+                prep: { bg: '#ede9fe', fg: '#4c1d95', label: 'PREPARATION' },
+                study: { bg: '#ccfbf1', fg: '#134e4a', label: 'STUDY' },
+                alone: { bg: '#dbeafe', fg: '#1e3a8a', label: 'ROUND' },
+                claude: { bg: '#ffedd5', fg: '#7c2d12', label: 'WITH CLAUDE' },
+                practical: { bg: '#dcfce7', fg: '#14532d', label: 'PRACTICAL' },
+                other: { bg: '#e2e8f0', fg: '#1e293b', label: '' }
+            };
+            let kind = 'other', name = desc, sub = '', tag = '', topics = [];
+            const repM = desc.match(/^\[Rep (\d+)\]\s*UNIT\s*(\d+)\s*-\s*(?:\d+\.\s*)?(.*)$/);
+            if (repM) {
+                const n = Number(repM[1]);
+                kind = (n === 5 || n === 7) ? 'claude' : 'alone';
+                name = 'Topic ' + repM[2];
+                sub = repM[3];
+                tag = 'REP ' + n + (kind === 'claude' ? ' · WITH CLAUDE' : '');
+                topics = [repM[2]];
+            } else if (s.block === 'Practical' || /^Practical Case/i.test(desc)) {
+                kind = 'practical';
+                const pm = desc.match(/^Practical Case\s*([^:]+):\s*(.*)$/i);
+                name = pm ? 'Case ' + pm[1].trim() : desc;
+                sub = pm ? pm[2] : '';
+                tag = 'PRACTICAL';
+            } else {
+                const parts = desc.replace(/^Opos\s*·\s*/i, '').split(':');
+                if (parts.length > 1) { name = parts[0].trim(); sub = parts.slice(1).join(':').trim(); }
+                if (/preparation/i.test(desc)) kind = 'prep';
+                else if (/\bstudy\b/i.test(desc)) kind = 'study';
+                else if (/round\s*\d/i.test(desc)) kind = /with claude/i.test(desc) ? 'claude' : 'alone';
+                else if (/^oposiciones$/i.test(desc.trim())) { kind = 'other'; name = 'Academy'; sub = 'Oposiciones'; }
+                tag = styles[kind].label;
+                const tm = name.match(/Topics?\s+([\d\s+,&and]+)/i);
+                if (tm) topics = (tm[1].match(/\d+/g) || []);
+            }
+            return { st: styles[kind], name, sub, tag, topics };
+        }
+        function renderWeekGrid(weekKey, rows) {
+            const dated = rows.filter(r => r.date);
+            if (!dated.length) return '';
+            const first = new Date(dated[0].date + 'T00:00:00');
+            const monday = new Date(first);
+            monday.setDate(first.getDate() - ((first.getDay() + 6) % 7));
+            const pad = n => String(n).padStart(2, '0');
+            const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+            const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const days = [];
+            for (let i = 0; i < 7; i++) { const d = new Date(monday); d.setDate(monday.getDate() + i); days.push(d); }
+            const sunday = days[6];
+            const title = `${monday.getDate()} ${monthNames[monday.getMonth()]} – ${sunday.getDate()} ${monthNames[sunday.getMonth()]} ${sunday.getFullYear()}`;
+            const cols = days.map((d, i) => {
+                const key = iso(d);
+                const items = rows.filter(r => r.date === key);
+                const off = WEEKLY_DAYS_OFF[key];
+                const topicSet = new Set();
+                const cards = items.map(s => {
+                    const info = gridItemInfo(s);
+                    info.topics.forEach(t => topicSet.add(t));
+                    const time = (s.startTime || '') + (s.endTime ? '–' + s.endTime : '');
+                    const warnOff = off ? `<span style="color:#9a3412;font-weight:600">Falls on a day off</span>` : '';
+                    return `<div style="border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.35;background:${info.st.bg};color:${info.st.fg};${off ? 'border:1px dashed #c2410c;' : ''}${s.done ? 'opacity:.55;' : ''}">
+                        <span style="font-size:11px;font-weight:600;letter-spacing:.02em">${time}${info.tag ? ' · ' + info.tag : ''}${s.done ? ' · DONE' : ''}</span>
+                        <b style="font-size:12.5px;font-weight:600;color:#000000">${info.name}</b>
+                        ${info.sub ? `<span>${info.sub}</span>` : ''}${warnOff}
+                    </div>`;
+                }).join('');
+                const n = topicSet.size;
+                const heavy = n > 2;
+                const count = heavy
+                    ? `<span style="display:flex;align-items:center;gap:5px;font-size:11px;color:#9a3412;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#c2410c;display:inline-block"></span>${n} topics</span>`
+                    : `<span style="font-size:11px;color:#475569;font-weight:500">${n} topic${n === 1 ? '' : 's'}</span>`;
+                const bg = off ? 'background:repeating-linear-gradient(45deg,#f1f5f9 0 8px,#ffffff 8px 16px);border-color:#94a3b8;' : (heavy ? 'background:#ffffff;border-color:#c2410c;' : 'background:#ffffff;');
+                return `<div style="border:1px solid #e2e8f0;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:220px;${bg}">
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;color:#0f172a"><span>${dayNames[i]} ${d.getDate()} ${monthNames[d.getMonth()]}</span>${off ? `<span style="font-size:11px;color:#334155;font-weight:600">Day off</span>` : count}</div>
+                    ${off ? `<p style="margin:0;font-size:12px;color:#334155;font-weight:600">${off.replace('Day off · ', '').replace('Day off', '')}</p>` : ''}
+                    ${cards || (off ? '' : `<p style="margin:0;font-size:12px;color:#475569">No tasks scheduled.</p>`)}
+                </div>`;
+            }).join('');
+            const key = `
+                <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:#334155;margin-bottom:10px">
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#ede9fe;border:1px solid #6d28d9;display:inline-block"></span>Preparation</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#ccfbf1;border:1px solid #0f766e;display:inline-block"></span>Study</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#dbeafe;border:1px solid #1e40af;display:inline-block"></span>Round · alone</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#ffedd5;border:1px solid #9a3412;display:inline-block"></span>Round · with Claude (5 and 7)</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#dcfce7;border:1px solid #166534;display:inline-block"></span>Practical case</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#e2e8f0;border:1px solid #334155;display:inline-block"></span>Academy / other</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#c2410c;display:inline-block"></span>More than 2 topics</span>
+                </div>`;
+            return `
+                <div class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 shadow-2xs">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-sm font-bold text-slate-900">Week ${weekKey.split('-W')[1] || weekKey} · ${title}</span>
+                        <span class="text-xs text-slate-500 font-medium">${rows.length} scheduled items</span>
+                    </div>
+                    ${key}
+                    <div style="overflow-x:auto">
+                        <div style="display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:10px;min-width:1080px">${cols}</div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-3">To edit times or tick tasks, switch to List view.</p>
+                </div>`;
+        }
+
         function renderTracker() {
             const container = document.getElementById('weekly-schedule-container');
             const weekSelector = document.getElementById('week-selector');
@@ -2274,6 +2409,7 @@
 
                 const col = weekColors[weekIdx % weekColors.length];
                 weekIdx++;
+                if (weeklyViewMode === 'grid') { htmlContent += renderWeekGrid(weekKey, rows); continue; }
 
                 htmlContent += `
                     <div class="rounded-2xl border ${col.border} ${col.bg} p-4 shadow-2xs">
@@ -2360,6 +2496,7 @@
             }
 
             container.innerHTML = htmlContent || `<p class="text-sm text-slate-400 text-center py-6">No pending schedule items.</p>`;
+            updateWeeklyViewButtons();
 
             const totalMins = logs.reduce((acc, curr) => acc + curr.minutes, 0);
             document.getElementById('tracker-total-hours').innerText = (totalMins / 60).toFixed(1) + ' h';
