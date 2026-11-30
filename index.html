@@ -67,6 +67,10 @@
         .tab-content { display: none; }
         .tab-content.active { display: block; }
     </style>
+<style>
+.wk-grid{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:10px;min-width:1080px}
+@media (max-width:767px){.wk-grid{grid-template-columns:1fr;min-width:0}}
+</style>
 </head>
 <body class="h-full bg-slate-50 text-slate-800 antialiased flex flex-col">
 <div id="pantallaLogin" style="position:fixed; inset:0; z-index:9999; background:#f1f5f9; display:flex; align-items:center; justify-content:center; padding:16px; font-family:Inter, system-ui, sans-serif;">
@@ -1235,12 +1239,11 @@
                 previewContainer.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">No tasks scheduled for today (${formatDateDDMMYY(todayStr)}).</p>`;
             } else {
                 previewContainer.innerHTML = todayTasks.map(t => `
-                    <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between text-xs">
+                    <div class="p-2.5 rounded-xl border border-slate-100 flex items-center justify-between text-xs" style="background:${gridItemInfo(t).st.bg}">
                         <div class="flex items-center space-x-2.5 pr-2">
                             ${t.source === 'calendar' ? `<input type="checkbox" onchange="adoptarEventoCalendario(${t.rawId}, true)" title="Mark as done (adds it to your study hours)" class="w-4 h-4 text-sky-600 rounded cursor-pointer">` : `<input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleDashboardTaskDone('${t.source}', ${t.rawId}, this.checked)" class="w-4 h-4 text-indigo-600 rounded cursor-pointer">`}
                             <div>
-                                <span class="font-bold text-indigo-600 mr-1">[${t.block}]</span>
-                                <span class="text-slate-800">${t.description}</span>
+                                ${(() => { const g = gridItemInfo(t); return `<span style="font-size:11px;font-weight:600;color:${g.st.fg}">${t.startTime || ''}${t.endTime ? '–' + t.endTime : ''}${g.tag ? ' · ' + g.tag : ''}</span><br><b style="color:#000000">${g.name}</b>${g.sub ? ` <span class="text-slate-700">${g.sub}</span>` : ''}`; })()}
                             </div>
                         </div>
                         <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold whitespace-nowrap ${t.done ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${t.done ? 'Done' : 'Pending'}</span>
@@ -1705,18 +1708,26 @@
 
                 tr.innerHTML = `
                     <td class="p-3"><span class="px-2.5 py-1 rounded-md ${col.badge} font-semibold text-[11px]">${tema.block}</span></td>
-                    <td class="p-3 font-medium text-slate-900"><strong class="text-indigo-600">${tema.ref}</strong> ${tema.nombre}</td>
+                    <td class="p-3 font-medium text-slate-900"><strong class="text-indigo-600">${tema.ref}</strong> ${String(tema.nombre).replace(/^\d+\.\s*/, '')}</td>
                     <td class="p-3"><input type="date" value="${tema.fecha || ''}" onchange="actualizarCampo(${tema.id}, 'fecha', this.value)" class="p-1 border border-slate-200 rounded text-xs bg-white"></td>
                     <td class="p-3 text-center"><input type="checkbox" ${tema.read ? 'checked' : ''} onchange="actualizarCampo(${tema.id}, 'read', this.checked)" class="w-4 h-4 text-indigo-600 rounded cursor-pointer"></td>
                     <td class="p-3 text-center"><input type="checkbox" ${tema.sumup ? 'checked' : ''} onchange="actualizarCampo(${tema.id}, 'sumup', this.checked)" class="w-4 h-4 text-indigo-600 rounded cursor-pointer"></td>
                     <td class="p-3">
-                        <span class="text-xs font-bold text-indigo-600">${tema.nextSp.replace(/^\d{4}-\d{2}-\d{2}/, m => formatDateDDMMYY(m))}</span>
+                        ${(() => {
+                            const nm = String(tema.nextSp).match(/^(\d{4}-\d{2}-\d{2})\s*\[Rep (\d+)\]/);
+                            if (!nm) return `<span class="text-xs font-bold text-indigo-600">${tema.nextSp}</span>`;
+                            const now = new Date();
+                            const todayIso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+                            const color = nm[1] < todayIso ? '#b91c1c' : (nm[1] === todayIso ? '#c2410c' : '#4338ca');
+                            const note = nm[1] < todayIso ? ' · overdue' : (nm[1] === todayIso ? ' · today' : '');
+                            return `<span style="font-size:14px;font-weight:800;color:${color}">Rep ${nm[2]} · ${formatDateDDMMYY(nm[1])}${note}</span>`;
+                        })()}
                         ${tema.nextSp !== "Mastered!" ? `<button class="ml-2 px-2 py-0.5 bg-emerald-600 text-white rounded text-xs font-bold hover:bg-emerald-700" onclick="registrarRepaso(${tema.id})">+Rep</button>` : ''}
-                        ${tema.fecha ? `<div class="mt-1 text-[10px] text-slate-400 leading-snug">${calcularFechasRepeticion(tema).map(r => {
+                        ${tema.fecha ? `<details class="mt-1"><summary class="text-[10px] text-slate-500 cursor-pointer select-none">All dates</summary><div class="mt-1 text-[10px] text-slate-500 leading-snug">${calcularFechasRepeticion(tema).map(r => {
                             const doneRep = r.stage < (tema.repStage || 1);
                             const current = r.stage === (tema.repStage || 1);
                             return `<span class="${doneRep ? 'line-through' : current ? 'text-indigo-600 font-bold' : ''}">R${r.stage} ${formatDateDDMMYY(r.date)}</span>`;
-                        }).join(' · ')}</div>` : ''}
+                        }).join(' · ')}</div></details>` : ''}
                     </td>
                     <td class="p-3">
                         <select onchange="actualizarCampo(${tema.id}, 'level', this.value)" class="p-1 border border-slate-200 rounded text-xs bg-white font-medium">
@@ -2066,6 +2077,7 @@
 
             filtered.forEach(d => {
                 const tr = document.createElement('tr');
+                tr.style.background = gridItemInfo(d).st.bg;
                 if(d.source === 'calendar') {
                     tr.className = 'bg-sky-50/40';
                     tr.innerHTML = `
@@ -2317,7 +2329,7 @@
                     </div>
                     ${key}
                     <div style="overflow-x:auto">
-                        <div style="display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:10px;min-width:1080px">${cols}</div>
+                        <div class="wk-grid">${cols}</div>
                     </div>
                     <p class="text-[11px] text-slate-500 mt-3">To edit times or tick tasks, switch to List view.</p>
                 </div>`;
