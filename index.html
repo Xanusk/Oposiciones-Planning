@@ -1029,6 +1029,13 @@
                                     if (t.startTime !== st || t.endTime !== en) { t.startTime = st; t.endTime = en; window._gcalRepTimesChanged = true; }
                                 }
                             });
+                            // Hide it only when it is the same round the app already shows on that day (no duplicates);
+                            // future or moved rounds stay visible so the whole plan can be seen in the app
+                            const duplicada = nums.length > 0 && nums.every(n => {
+                                const t = temas.find(tt => tt.id === n);
+                                return t && typeof t.nextSp === 'string' && t.nextSp.startsWith(d);
+                            });
+                            return !duplicada;
                         }
                         return false;
                     })
@@ -2245,10 +2252,10 @@
             const repM = desc.match(/^\[Rep (\d+)\]\s*UNIT\s*(\d+)\s*-\s*(?:\d+\.\s*)?(.*)$/);
             if (repM) {
                 const n = Number(repM[1]);
-                kind = (n === 5 || n === 7) ? 'claude' : 'alone';
+                kind = 'alone';
                 name = 'Topic ' + repM[2];
                 sub = repM[3];
-                tag = 'REP ' + n + (kind === 'claude' ? ' · WITH CLAUDE' : '');
+                tag = 'REP ' + n;
                 topics = [repM[2]];
             } else if (s.block === 'Practical' || /^Practical Case/i.test(desc)) {
                 kind = 'practical';
@@ -2261,7 +2268,8 @@
                 if (parts.length > 1) { name = parts[0].trim(); sub = parts.slice(1).join(':').trim(); }
                 if (/preparation/i.test(desc)) kind = 'prep';
                 else if (/\bstudy\b/i.test(desc)) kind = 'study';
-                else if (/round\s*\d/i.test(desc)) kind = /with claude/i.test(desc) ? 'claude' : 'alone';
+                else if (/with claude/i.test(desc)) kind = 'claude';
+                else if (/round\s*\d/i.test(desc)) kind = 'alone';
                 else if (/^oposiciones$/i.test(desc.trim())) { kind = 'other'; name = 'Academy'; sub = 'Oposiciones'; }
                 tag = styles[kind].label;
                 const tm = name.match(/Topics?\s+([\d\s+,&and]+)/i);
@@ -2316,7 +2324,7 @@
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#ede9fe;border:1px solid #6d28d9;display:inline-block"></span>Preparation</span>
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#ccfbf1;border:1px solid #0f766e;display:inline-block"></span>Study</span>
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#dbeafe;border:1px solid #1e40af;display:inline-block"></span>Round · alone</span>
-                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#fff6ec;border:1px solid #9a3412;display:inline-block"></span>Round · with Claude (5 and 7)</span>
+                    <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#fff6ec;border:1px solid #9a3412;display:inline-block"></span>Session with Claude</span>
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#dcfce7;border:1px solid #166534;display:inline-block"></span>Practical case</span>
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:14px;height:14px;border-radius:4px;background:#e2e8f0;border:1px solid #334155;display:inline-block"></span>Academy / other</span>
                     <span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:#c2410c;display:inline-block"></span>More than 2 topics</span>
