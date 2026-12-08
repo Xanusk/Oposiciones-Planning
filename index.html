@@ -2264,9 +2264,11 @@
                 sub = pm ? pm[2] : '';
                 tag = 'PRACTICAL';
             } else {
-                const parts = desc.replace(/^Opos\s*·\s*/i, '').split(':');
-                if (parts.length > 1) { name = parts[0].trim(); sub = parts.slice(1).join(':').trim(); }
-                if (/preparation/i.test(desc)) kind = 'prep';
+                const clean = desc.replace(/^Opos\s*·\s*/i, '');
+                const parts = clean.split(':');
+                if (parts.length > 1) { name = parts[0].trim(); sub = parts.slice(1).join(':').trim(); } else { name = clean; }
+                if (/practical bank|jeopardy/i.test(desc)) kind = 'practical';
+                else if (/preparation/i.test(desc)) kind = 'prep';
                 else if (/\bstudy\b/i.test(desc)) kind = 'study';
                 else if (/with claude/i.test(desc)) kind = 'claude';
                 else if (/round\s*\d/i.test(desc)) kind = 'alone';
